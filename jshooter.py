@@ -272,6 +272,10 @@ while True:
     score = 0
     player.rect.topleft = (WINDOWWIDTH / 2, WINDOWHEIGHT - 50)
     proxy.rect.topleft = (WINDOWWIDTH / 2, WINDOWHEIGHT - 75)
+    # Reset player heat and skills on game start
+    player.heat = 0
+    player.is_overheated = False
+    player.active_skill = None
     reverseCheat = slowCheat = False
     baddieAddCounter = 0
     bulletAddCounter = 0
@@ -288,7 +292,52 @@ while True:
 
             if event.type == KEYDOWN:
                 if event.key == K_TAB:
-                    teleport(player, proxy)
+                    # Skill selection UI
+                    skill_selected = False
+                    while not skill_selected:
+                        for e in pygame.event.get():
+                            if e.type == QUIT:
+                                terminate()
+                            if e.type == KEYDOWN:
+                                if e.key == K_ESCAPE:
+                                    skill_selected = True
+                                elif e.key == K_1:
+                                    player.active_skill = "penetrating"
+                                    skill_selected = True
+                                elif e.key == K_2:
+                                    player.active_skill = "slow"
+                                    skill_selected = True
+                                elif e.key == K_3:
+                                    player.active_skill = "explosive"
+                                    skill_selected = True
+                            if e.type == MOUSEBUTTONDOWN:
+                                # Check which skill button was clicked
+                                mouse_pos = e.pos
+                                if 100 <= mouse_pos[0] <= 300 and 200 <= mouse_pos[1] <= 250:
+                                    player.active_skill = "penetrating"
+                                    skill_selected = True
+                                elif 100 <= mouse_pos[0] <= 300 and 300 <= mouse_pos[1] <= 350:
+                                    player.active_skill = "slow"
+                                    skill_selected = True
+                                elif 100 <= mouse_pos[0] <= 300 and 400 <= mouse_pos[1] <= 450:
+                                    player.active_skill = "explosive"
+                                    skill_selected = True
+                        
+                        # Draw skill selection UI
+                        windowSurface.fill(BACKGROUNDCOLOR)
+                        drawText("Skill Selection (Tab)", font, windowSurface, 100, 100)
+                        # Penetrating bullet skill
+                        pygame.draw.rect(windowSurface, (0, 255, 0) if player.active_skill == "penetrating" else (100, 100, 100), (100, 200, 200, 50))
+                        drawText("1. Penetrating Bullets", font, windowSurface, 110, 210)
+                        # Slow bullet skill
+                        pygame.draw.rect(windowSurface, (0, 255, 0) if player.active_skill == "slow" else (100, 100, 100), (100, 300, 200, 50))
+                        drawText("2. Slow Bullets", font, windowSurface, 110, 310)
+                        # Explosive bullet skill
+                        pygame.draw.rect(windowSurface, (0, 255, 0) if player.active_skill == "explosive" else (100, 100, 100), (100, 400, 200, 50))
+                        drawText("3. Explosive Bullets", font, windowSurface, 110, 410)
+                        # Instructions
+                        drawText("Press ESC to exit", font, windowSurface, 100, 500)
+                        pygame.display.update()
                 # moving the proxy
                 if event.key == K_LEFT or event.key == ord("a"):
                     proxy.moveRight = False
@@ -456,11 +505,18 @@ while True:
                 newProxyExplosion.rect.y = proxy.rect.y - 75
                 proxyExplosions.append(newProxyExplosion)
 
+        # Heat management
+        time_passed = mainClock.tick(60)
+        time_passed_seconds = time_passed / 1000.0
+        player.updateHeat(time_passed)
+
         # bullets from player
-        if player.isShooting:
+        if player.isShooting and not player.is_overheated:
             bulletAddCounter += 1
             if bulletAddCounter == SHOTTHROTTLE:
                 bulletAddCounter = 0
+                # Add heat to player
+                player.addHeat()
                 newBullet = bullet.Bullet(
                     bulletImage,
                     (
@@ -480,6 +536,12 @@ while True:
                 bullets.append(newBullet)
                 if player.type == "ricochet":
                     bullets.append(newBullet)
+                # Add heat for the shot
+                player.heat += player.heat_per_shot
+                # Check if overheated
+                if player.heat >= player.max_heat:
+                    player.is_overheated = True
+                    player.overheat_start_time = pygame.time.get_ticks()
 
         if player.type == "ricochet":
             temp = 0
@@ -541,8 +603,6 @@ while True:
         # Draw the game world on the window.
         #        windowSurface.fill(BACKGROUNDCOLOR)
         windowSurface.blit(background, (0, 0))
-        time_passed = mainClock.tick(60)
-        time_passed_seconds = time_passed / 1000.0
 
         for parallax in backgrounds:
             parallax.process(time_passed_seconds)
@@ -552,6 +612,20 @@ while True:
         drawText("Score: %s" % (score), font, windowSurface, 10, 0)
         drawText("Top Score: %s" % (topScore), font, windowSurface, 10, 40)
         drawText("Bombs left: %s" % (bombs), font, windowSurface, 10, 80)
+
+        # Draw heat bar
+        heat_bar_width = 200
+        heat_bar_height = 20
+        heat_x = WINDOWWIDTH - heat_bar_width - 10
+        heat_y = 10
+        # Background bar
+        pygame.draw.rect(windowSurface, (50, 50, 50), (heat_x, heat_y, heat_bar_width, heat_bar_height))
+        # Heat level bar
+        heat_level_width = int((player.heat / player.max_heat) * heat_bar_width)
+        heat_color = (255, 0, 0) if player.is_overheated else (255, 165, 0)  # Red if overheated, orange otherwise
+        pygame.draw.rect(windowSurface, heat_color, (heat_x, heat_y, heat_level_width, heat_bar_height))
+        # Heat bar border
+        pygame.draw.rect(windowSurface, (255, 255, 255), (heat_x, heat_y, heat_bar_width, heat_bar_height), 2)
 
         # Draw the player's rectangle
         windowSurface.blit(proxy.image, proxy.rect)
@@ -586,8 +660,28 @@ while True:
             for b in baddies[:]:
                 if bulletHasHitBaddie(bu, b):
                     score = score + 100
-                    if bu in bullets:
-                        bullets.remove(bu)
+                    
+                    # Apply skill effects
+                    if player.active_skill == "slow":
+                        # Slow down all baddies
+                        for bad in baddies:
+                            bad.speed = max(1, bad.speed - 2)
+                    elif player.active_skill == "explosive":
+                        # Explosion effect - damage nearby baddies
+                        explosion_radius = 50
+                        for bad in baddies[:]:
+                            dx = bad.rect.centerx - bu.rect.centerx
+                            dy = bad.rect.centery - bu.rect.centery
+                            distance = (dx**2 + dy**2)**0.5
+                            if distance <= explosion_radius:
+                                baddies.remove(bad)
+                    
+                    # Remove bullet if not penetrating
+                    if player.active_skill != "penetrating":
+                        if bu in bullets:
+                            bullets.remove(bu)
+                    
+                    # Remove baddie
                     baddies.remove(b)
 
         if proxy.isExploding == True:
