@@ -56,10 +56,79 @@ def waitForPlayerToPressKey():
 
 
 def pauseGame():
+    # Get current time to calculate pause duration
+    start_pause_time = pygame.time.get_ticks()
+    
     while True:
         e = pygame.event.wait()
         if e.type in (pygame.QUIT, pygame.KEYDOWN):
-            return
+            # Calculate pause duration in seconds
+            pause_duration = (pygame.time.get_ticks() - start_pause_time) / 1000.0
+            return pause_duration
+
+def showSkillSelection(player):
+    """Show the skill selection interface"""
+    # 使用支持中文的字体，如果找不到则使用默认字体
+    try:
+        skill_font = pygame.font.Font("data/msyh.ttc", 24)  # 微软雅黑
+        title_font = pygame.font.Font("data/msyh.ttc", 36)
+    except:
+        skill_font = pygame.font.Font(pygame.font.get_default_font(), 24)
+        title_font = pygame.font.Font(pygame.font.get_default_font(), 36)
+    
+    # Skill options
+    skills = [
+        ("1 - 穿透子弹 (Penetrating)", "penetrating"),
+        ("2 - 减速子弹 (Slow)", "slow"),
+        ("3 - 爆炸弹 (Explosive)", "explosive"),
+        ("4 - 无技能 (None)", None)
+    ]
+    
+    while True:
+        # Draw background
+        windowSurface.fill(BACKGROUNDCOLOR)
+        
+        # Draw title
+        drawText("选择技能", title_font, windowSurface, WINDOWWIDTH/2 - 100, WINDOWHEIGHT/2 - 100)
+        drawText("(Select Skill)", title_font, windowSurface, WINDOWWIDTH/2 - 100, WINDOWHEIGHT/2 - 60)
+        
+        # Draw skills
+        skill_names = [
+            "1 - 穿透子弹",
+            "2 - 减速子弹", 
+            "3 - 爆炸弹",
+            "4 - 无技能"
+        ]
+        for i, (text, skill) in enumerate(zip(skill_names, skills)):
+            y_pos = WINDOWHEIGHT/2 - 20 + i * 40
+            if player.active_skill == skill[1]:
+                # Highlight active skill
+                pygame.draw.rect(windowSurface, (255, 255, 0), (WINDOWWIDTH/2 - 150, y_pos - 5, 300, 30))
+                drawText(text, skill_font, windowSurface, WINDOWWIDTH/2 - 140, y_pos, (0, 0, 0))
+            else:
+                drawText(text, skill_font, windowSurface, WINDOWWIDTH/2 - 140, y_pos)
+        
+        pygame.display.update()
+        
+        # Handle events
+        for event in pygame.event.get():
+            if event.type == QUIT:
+                terminate()
+            if event.type == KEYDOWN:
+                if event.key == K_1:
+                    player.active_skill = "penetrating"
+                    return
+                elif event.key == K_2:
+                    player.active_skill = "slow"
+                    return
+                elif event.key == K_3:
+                    player.active_skill = "explosive"
+                    return
+                elif event.key == K_4:
+                    player.active_skill = None
+                    return
+                elif event.key == K_ESCAPE or event.key == K_TAB:
+                    return
 
 
 def playerHasHitBaddie(playerRect, baddies):
@@ -73,6 +142,48 @@ def bulletHasHitBaddie(bullet, baddie):
     if bullet.rect.colliderect(baddie.rect):
         return True
     return False
+
+def applyBulletSkill(bullet, baddie, baddies, bullets, score, time_passed_seconds):
+    """Apply the skill effect of a bullet when it hits a baddie"""
+    if bullet.skill == "penetrating":
+        # Penetrating bullet can pass through multiple targets
+        if baddie not in bullet.penetrated_targets:
+            bullet.penetrated_targets.append(baddie)
+            score += 100
+            baddies.remove(baddie)
+        # Don't remove the bullet, let it continue
+        return score, False  # False means don't remove the bullet
+    
+    elif bullet.skill == "slow":
+        # 减速子弹：子弹自身速度较慢，但击中敌人时正常消灭敌人
+        score += 100
+        baddies.remove(baddie)
+        return score, True  # True means remove the bullet
+    
+    elif bullet.skill == "explosive":
+        # Explosive bullet damages all baddies in radius
+        explosion_rect = pygame.Rect(
+            bullet.rect.centerx - bullet.explosion_radius,
+            bullet.rect.centery - bullet.explosion_radius,
+            bullet.explosion_radius * 2,
+            bullet.explosion_radius * 2
+        )
+        
+        # 统计爆炸范围内的敌人数量
+        enemies_destroyed = 0
+        for b in baddies[:]:
+            if explosion_rect.colliderect(b.rect):
+                score += 100
+                baddies.remove(b)
+                enemies_destroyed += 1
+        
+        # 爆炸子弹无论是否击中敌人都要移除
+        return score, True  # True means remove the bullet
+    
+    # Default behavior for no skill
+    score += 100
+    baddies.remove(baddie)
+    return score, True
 
 
 def proxyExplosionHitBaddie(proxyExplosion, baddie):
@@ -93,11 +204,48 @@ def proxyHasHitPowerup(proxy, powerup):
     return False
 
 
-def drawText(text, font, surface, x, y):
-    textobj = font.render(text, 1, TEXTCOLOR)
+def drawText(text, font, surface, x, y, color=TEXTCOLOR):
+    textobj = font.render(text, 1, color)
     textrect = textobj.get_rect()
     textrect.topleft = (x, y)
     surface.blit(textobj, textrect)
+
+def drawHeatBar(player, surface):
+    """Draw the heat bar on the screen"""
+    bar_width = 300
+    bar_height = 20
+    x = WINDOWWIDTH/2 - bar_width/2
+    y = 10
+    
+    # Draw background bar
+    pygame.draw.rect(surface, (50, 50, 50), (x, y, bar_width, bar_height))
+    
+    # Draw heat level
+    heat_percentage = player.heat / player.max_heat
+    heat_width = int(bar_width * heat_percentage)
+    
+    # Change color based on heat level
+    if heat_percentage < 0.7:
+        bar_color = (0, 255, 0)  # Green
+    elif heat_percentage < 0.9:
+        bar_color = (255, 255, 0)  # Yellow
+    else:
+        bar_color = (255, 0, 0)  # Red
+    
+    pygame.draw.rect(surface, bar_color, (x, y, heat_width, bar_height))
+    
+    # Draw border
+    pygame.draw.rect(surface, (255, 255, 255), (x, y, bar_width, bar_height), 2)
+    
+    # Draw heat text
+    heat_text = f"Heat: {int(player.heat)}/{player.max_heat}"
+    font = pygame.font.Font("data/freesansbold.ttf", 14)
+    drawText(heat_text, font, surface, x + bar_width + 10, y + 2)
+    
+    # Draw overheated indicator
+    if player.is_overheated:
+        overheat_text = f"Overheated! Cooling down... {int(player.overheat_timer)}s"
+        drawText(overheat_text, font, surface, x, y + bar_height + 5, (255, 0, 0))
 
 
 def teleport(player, proxy):
@@ -270,7 +418,12 @@ while True:
     proxyExplosions = []
     proxyExplosionCounter = 0
     score = 0
+    # Reset player attributes for new game
     player.rect.topleft = (WINDOWWIDTH / 2, WINDOWHEIGHT - 50)
+    player.heat = 0
+    player.is_overheated = False
+    player.overheat_timer = 0
+    player.active_skill = None  # Reset skill for new game
     proxy.rect.topleft = (WINDOWWIDTH / 2, WINDOWHEIGHT - 75)
     reverseCheat = slowCheat = False
     baddieAddCounter = 0
@@ -288,7 +441,7 @@ while True:
 
             if event.type == KEYDOWN:
                 if event.key == K_TAB:
-                    teleport(player, proxy)
+                    showSkillSelection(player)
                 # moving the proxy
                 if event.key == K_LEFT or event.key == ord("a"):
                     proxy.moveRight = False
@@ -317,7 +470,18 @@ while True:
                     )
                     pygame.mixer.music.pause()
                     pygame.display.update()
-                    pauseGame()
+                    
+                    # Pause the game and get the duration
+                    pause_duration = pauseGame()
+                    
+                    # Adjust heat and timers to account for paused time
+                    if not player.is_overheated:
+                        # Heat should not decrease during pause
+                        pass  # Do nothing, heat remains the same
+                    else:
+                        # Overheat timer should not decrease during pause
+                        player.overheat_timer += pause_duration
+                        
                     pygame.mixer.music.unpause()
                 if event.key == K_LEFTBRACKET:
                     vol = pygame.mixer.music.get_volume()
@@ -456,8 +620,23 @@ while True:
                 newProxyExplosion.rect.y = proxy.rect.y - 75
                 proxyExplosions.append(newProxyExplosion)
 
+        # Heat management
+        if not player.is_overheated:
+            # Normal cooldown when not overheated
+            if player.heat > 0:
+                player.heat -= player.heat_cooldown_rate * time_passed_seconds
+                if player.heat < 0:
+                    player.heat = 0
+        else:
+            # Overheat cooldown
+            player.overheat_timer -= time_passed_seconds
+            if player.overheat_timer <= 0:
+                player.is_overheated = False
+                player.heat = 0
+                player.overheat_timer = 0
+        
         # bullets from player
-        if player.isShooting:
+        if player.isShooting and not player.is_overheated:
             bulletAddCounter += 1
             if bulletAddCounter == SHOTTHROTTLE:
                 bulletAddCounter = 0
@@ -477,23 +656,55 @@ while True:
                     player.rect.centery,
                     "player",
                 )
+                # Add skill information to bullet
+                newBullet.skill = player.active_skill
                 bullets.append(newBullet)
-                if player.type == "ricochet":
-                    bullets.append(newBullet)
-
+                
+                # Increase heat
+                player.heat += player.heat_increase_per_shot
+                if player.heat >= player.max_heat:
+                    player.heat = player.max_heat
+                    player.is_overheated = True
+                    player.overheat_timer = player.overheat_cooldown_time
+                
+                # 只在玩家类型为"ricochet"时创建多个子弹，技能选择不影响子弹数量
         if player.type == "ricochet":
-            temp = 0
+            # Create a second bullet for ricochet type
+            newBullet2 = bullet.Bullet(
+                bulletImage,
+                (
+                    pygame.Rect(
+                        player.rect.centerx,
+                        player.rect.centery,
+                        bulletSize,
+                        bulletSize,
+                    )
+                ),
+                BULLETSPEED,
+                pygame.transform.scale(bulletImage, (bulletSize, bulletSize)),
+                player.rect.centerx,
+                player.rect.centery,
+                "player",
+            )
+            newBullet2.skill = player.active_skill
+            bullets.append(newBullet2)
 
-        if player.type == "wave":
-            wave = -10
-            direction = "right"
+        # 初始化子弹移动相关变量
+        temp = 0
+        wave = -10
+        direction = "right"
         # Move the bullets up.
         for bu in bullets:
             if not reverseCheat and not slowCheat:
+                # 根据子弹技能调整移动速度
+                bullet_speed = bu.speed
+                if bu.skill == "slow":
+                    bullet_speed = bu.speed * 0.5  # 减速子弹自身减速
+                
                 if player.type == "normal" and bu.owner == "player":
-                    bu.rect.move_ip(0, -bu.speed)
+                    bu.rect.move_ip(0, -bullet_speed)
                 elif player.type == "random" and bu.owner == "player":
-                    bu.rect.move_ip(random.randint(-10, 10), -bu.speed)
+                    bu.rect.move_ip(random.randint(-10, 10), -bullet_speed)
                 elif player.type == "wave" and bu.owner == "player":
                     if wave == 10 and direction == "right":
                         direction = "left"
@@ -502,21 +713,21 @@ while True:
                         direction = "right"
                         wave += 1
                     elif direction == "left":
-                        bu.rect.move_ip(wave, -bu.speed)
+                        bu.rect.move_ip(wave, -bullet_speed)
                         wave -= 1
                     elif direction == "right":
-                        bu.rect.move_ip(wave, -bu.speed)
+                        bu.rect.move_ip(wave, -bullet_speed)
                         wave += 1
 
                 elif player.type == "ricochet" and bu.owner == "player":
                     if temp == 0:
-                        bu.rect.move_ip(-5, -bu.speed)
+                        bu.rect.move_ip(-5, -bullet_speed)
                         temp += 1
                     elif temp == 1:
-                        bu.rect.move_ip(0, -bu.speed)
+                        bu.rect.move_ip(0, -bullet_speed)
                         temp += 1
                     else:
-                        bu.rect.move_ip(5, -bu.speed)
+                        bu.rect.move_ip(5, -bullet_speed)
                         temp = 0
             elif reverseCheat:
                 bu.rect.move_ip(0, -5)
@@ -548,10 +759,22 @@ while True:
             parallax.process(time_passed_seconds)
             parallax.render(windowSurface)
 
+        # Draw the heat bar
+        drawHeatBar(player, windowSurface)
+        
         # Draw the score and top score.
-        drawText("Score: %s" % (score), font, windowSurface, 10, 0)
-        drawText("Top Score: %s" % (topScore), font, windowSurface, 10, 40)
-        drawText("Bombs left: %s" % (bombs), font, windowSurface, 10, 80)
+        drawText("Score: %s" % (score), font, windowSurface, 10, 50)
+        drawText("Top Score: %s" % (topScore), font, windowSurface, 10, 90)
+        drawText("Bombs left: %s" % (bombs), font, windowSurface, 10, 130)
+        
+        # Draw active skill
+        if player.active_skill:
+            skill_names = {
+                "penetrating": "穿透子弹",
+                "slow": "减速子弹",
+                "explosive": "爆炸弹"
+            }
+            drawText(f"Active Skill: {skill_names[player.active_skill]}", font, windowSurface, 10, 170)
 
         # Draw the player's rectangle
         windowSurface.blit(proxy.image, proxy.rect)
@@ -583,12 +806,37 @@ while True:
 
         # check if the bullets have hit the baddies
         for bu in bullets[:]:
-            for b in baddies[:]:
-                if bulletHasHitBaddie(bu, b):
-                    score = score + 100
-                    if bu in bullets:
+            # 爆炸子弹需要特殊处理，因为它会影响多个敌人
+            if bu.skill == "explosive":
+                # 检查是否有任何敌人被击中
+                hit_enemies = []
+                for b in baddies[:]:
+                    if bulletHasHitBaddie(bu, b):
+                        hit_enemies.append(b)
+                
+                # 如果有敌人被击中，应用爆炸效果
+                if hit_enemies:
+                    score, remove_bullet = applyBulletSkill(bu, hit_enemies[0], baddies, bullets, score, time_passed_seconds)
+                    if remove_bullet and bu in bullets:
                         bullets.remove(bu)
-                    baddies.remove(b)
+            else:
+                # 普通子弹处理
+                for b in baddies[:]:
+                    if bulletHasHitBaddie(bu, b):
+                        score, remove_bullet = applyBulletSkill(bu, b, baddies, bullets, score, time_passed_seconds)
+                        if remove_bullet and bu in bullets:
+                            bullets.remove(bu)
+                        break
+        
+        # Update slow timers for baddies
+        for b in baddies:
+            if hasattr(b, 'slow_timer') and b.slow_timer > 0:
+                b.slow_timer -= time_passed_seconds
+                if b.slow_timer <= 0:
+                    b.speed = getattr(b, 'original_speed', b.speed)
+                    del b.slow_timer
+                    if hasattr(b, 'original_speed'):
+                        del b.original_speed
 
         if proxy.isExploding == True:
             for b in baddies[:]:
@@ -607,6 +855,7 @@ while True:
                 player.type = p.type
                 # print "Setting the players bullets to " + p.type
                 powerups.remove(p)
+                # When switching weapon type, heat is not reset
             elif proxyHasHitPowerup(proxy, p):
                 bombs += 1
                 powerups.remove(p)

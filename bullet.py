@@ -22,6 +22,10 @@ class Bullet(pygame.sprite.Sprite):
         self.area = screen.get_rect()
         self.speed = 10
         self.owner = owner
+        self.skill = None  # Skill effect for this bullet
+        self.penetrated_targets = []  # List of targets this bullet has already penetrated
+        self.slow_duration = 2  # Duration for slow effect (seconds)
+        self.explosion_radius = 30  # Radius for explosive effect
 
     def update(self):
         newpos = self.rect.move(self.movepos)

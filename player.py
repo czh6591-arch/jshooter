@@ -19,6 +19,17 @@ class Player(pygame.sprite.Sprite):
         self.area = screen.get_rect()
         self.speed = 10
         self.type = "normal"  # bullet type
+        # Heat system attributes
+        self.heat = 0  # Current heat level
+        self.max_heat = 100  # Maximum heat capacity
+        self.heat_increase_per_shot = 8  # Heat increase per bullet fired
+        self.heat_cooldown_rate = 12  # Heat decrease per second
+        self.is_overheated = False  # Flag indicating if weapon is overheated
+        self.overheat_cooldown_time = 3  # Time to cool down from overheat (seconds)
+        self.overheat_timer = 0  # Timer for overheat cooldown
+        # Skill system attributes
+        self.active_skill = None  # Currently active skill
+        self.available_skills = ["penetrating", "slow", "explosive"]  # Available skills
 
     def update(self):
         newpos = self.rect.move(self.movepos)
