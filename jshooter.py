@@ -35,8 +35,8 @@ ADDNEWBADDIERATE = 6
 SHOTTHROTTLE = 5
 BULLETSPEED = 10
 bulletSize = 10
-POWERUPRATE = 100
-POWERUPTYPES = ["normal", "random", "wave", "ricochet"]
+POWERUPRATE = 5
+POWERUPTYPES = ["normal", "random", "wave", "ricochet", "doublebullet"]
 
 
 def terminate():
@@ -276,6 +276,10 @@ while True:
     baddieAddCounter = 0
     bulletAddCounter = 0
     powerupAddCounter = 0
+    # 重置玩家双倍子弹状态
+    player.doubleBulletActive = False
+    player.doubleBulletEndTime = 0
+    player.type = "normal"
     pygame.mixer.music.set_volume(float("0.5"))
     pygame.mixer.music.play(-1, 0.0)
 
@@ -461,18 +465,20 @@ while True:
             bulletAddCounter += 1
             if bulletAddCounter == SHOTTHROTTLE:
                 bulletAddCounter = 0
+                # 根据双倍子弹效果调整子弹大小
+                currentBulletSize = int(bulletSize * player.getBulletSizeMultiplier())
                 newBullet = bullet.Bullet(
                     bulletImage,
                     (
                         pygame.Rect(
                             player.rect.centerx,
                             player.rect.centery,
-                            bulletSize,
-                            bulletSize,
+                            currentBulletSize,
+                            currentBulletSize,
                         )
                     ),
                     BULLETSPEED,
-                    pygame.transform.scale(bulletImage, (bulletSize, bulletSize)),
+                    pygame.transform.scale(bulletImage, (currentBulletSize, currentBulletSize)),
                     player.rect.centerx,
                     player.rect.centery,
                     "player",
@@ -570,6 +576,8 @@ while True:
         # Draw each baddie
         for b in baddies:
             windowSurface.blit(b.surface, b.rect)
+            # 绘制敌人血条
+            b.drawHealthBar(windowSurface)
 
         # draw the bullets
         for bu in bullets:
@@ -577,7 +585,16 @@ while True:
 
         # powerups
         for p in powerups:
-            windowSurface.blit(p.surface, p.rect)
+            # 双倍子弹道具使用绿色方块
+            if p.type == "doublebullet":
+                greenSurface = pygame.Surface((p.size, p.size))
+                greenSurface.fill((0, 255, 0))
+                windowSurface.blit(greenSurface, p.rect)
+            else:
+                windowSurface.blit(p.surface, p.rect)
+
+        # 绘制双倍子弹倒计时条（在角色正上方）
+        player.drawDoubleBulletTimer(windowSurface, font, player.rect.centerx, player.rect.top - 30)
 
         pygame.display.update()
 
@@ -585,10 +602,15 @@ while True:
         for bu in bullets[:]:
             for b in baddies[:]:
                 if bulletHasHitBaddie(bu, b):
-                    score = score + 100
+                    # 获取当前子弹伤害
+                    damage = player.getBulletDamage()
+                    isDead = b.takeDamage(damage)
                     if bu in bullets:
                         bullets.remove(bu)
-                    baddies.remove(b)
+                    # 只有敌人死亡时才移除并获得分数
+                    if isDead:
+                        score = score + 100
+                        baddies.remove(b)
 
         if proxy.isExploding == True:
             for b in baddies[:]:
@@ -604,7 +626,11 @@ while True:
         # powerup
         for p in powerups[:]:
             if playerHasHitPowerup(player, p):
-                player.type = p.type
+                if p.type == "doublebullet":
+                    # 双倍子弹道具
+                    player.activateDoubleBullet()
+                else:
+                    player.type = p.type
                 # print "Setting the players bullets to " + p.type
                 powerups.remove(p)
             elif proxyHasHitPowerup(proxy, p):
