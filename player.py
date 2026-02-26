@@ -19,6 +19,8 @@ class Player(pygame.sprite.Sprite):
         self.area = screen.get_rect()
         self.speed = 10
         self.type = "normal"  # bullet type
+        self.damage_boost_timer = 0.0
+        self.damage_boost_active = False
 
     def update(self):
         newpos = self.rect.move(self.movepos)
