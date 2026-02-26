@@ -35,8 +35,8 @@ ADDNEWBADDIERATE = 6
 SHOTTHROTTLE = 5
 BULLETSPEED = 10
 bulletSize = 10
-POWERUPRATE = 100
-POWERUPTYPES = ["normal", "random", "wave", "ricochet"]
+POWERUPRATE = 5
+POWERUPTYPES = ["normal", "random", "wave", "ricochet", "double_damage"]
 
 
 def terminate():
@@ -276,6 +276,9 @@ while True:
     baddieAddCounter = 0
     bulletAddCounter = 0
     powerupAddCounter = 0
+    double_damage_active = False
+    double_damage_timer = 0
+    DOUBLE_DAMAGE_DURATION = 10000
     pygame.mixer.music.set_volume(float("0.5"))
     pygame.mixer.music.play(-1, 0.0)
 
@@ -402,6 +405,12 @@ while True:
         if powerupAddCounter == POWERUPRATE:
             powerupSize = 25
             powerupAddCounter = 0
+            powerup_type = POWERUPTYPES[random.randint(0, len(POWERUPTYPES) - 1)]
+            if powerup_type == "double_damage":
+                powerup_surface = pygame.Surface((powerupSize, powerupSize))
+                powerup_surface.fill((0, 255, 0))
+            else:
+                powerup_surface = pygame.transform.scale(powerupImage, (powerupSize, powerupSize))
             newPowerup = powerup.Powerup(
                 powerupImage,
                 (
@@ -414,8 +423,8 @@ while True:
                 ),
                 powerupSize,
                 random.randint(BADDIEMINSPEED, BADDIEMAXSPEED),
-                pygame.transform.scale(powerupImage, (powerupSize, powerupSize)),
-                POWERUPTYPES[random.randint(0, len(POWERUPTYPES) - 1)],
+                powerup_surface,
+                powerup_type,
             )
             powerups.append(newPowerup)
 
@@ -461,21 +470,25 @@ while True:
             bulletAddCounter += 1
             if bulletAddCounter == SHOTTHROTTLE:
                 bulletAddCounter = 0
+                current_bullet_size = bulletSize * 2 if double_damage_active else bulletSize
+                current_damage = 2 if double_damage_active else 1
                 newBullet = bullet.Bullet(
                     bulletImage,
                     (
                         pygame.Rect(
-                            player.rect.centerx,
-                            player.rect.centery,
-                            bulletSize,
-                            bulletSize,
+                            player.rect.centerx - current_bullet_size // 2,
+                            player.rect.centery - current_bullet_size // 2,
+                            current_bullet_size,
+                            current_bullet_size,
                         )
                     ),
                     BULLETSPEED,
-                    pygame.transform.scale(bulletImage, (bulletSize, bulletSize)),
+                    pygame.transform.scale(bulletImage, (current_bullet_size, current_bullet_size)),
                     player.rect.centerx,
                     player.rect.centery,
                     "player",
+                    current_damage,
+                    2 if double_damage_active else 1,
                 )
                 bullets.append(newBullet)
                 if player.type == "ricochet":
@@ -556,6 +569,20 @@ while True:
         # Draw the player's rectangle
         windowSurface.blit(proxy.image, proxy.rect)
         windowSurface.blit(player.image, player.rect)
+        
+        if double_damage_active:
+            current_time = pygame.time.get_ticks()
+            elapsed = current_time - double_damage_timer
+            if elapsed >= DOUBLE_DAMAGE_DURATION:
+                double_damage_active = False
+            else:
+                timer_bar_width = 50
+                timer_bar_height = 6
+                timer_bar_x = player.rect.centerx - timer_bar_width // 2
+                timer_bar_y = player.rect.y - 15
+                pygame.draw.rect(windowSurface, (100, 100, 100), (timer_bar_x, timer_bar_y, timer_bar_width, timer_bar_height))
+                remaining_percentage = 1 - (elapsed / DOUBLE_DAMAGE_DURATION)
+                pygame.draw.rect(windowSurface, (0, 255, 0), (timer_bar_x, timer_bar_y, timer_bar_width * remaining_percentage, timer_bar_height))
         for pe in proxyExplosions:
             if pe.frame < pe.frame_limit:
                 pe.frame += pe.frame_step
@@ -570,6 +597,13 @@ while True:
         # Draw each baddie
         for b in baddies:
             windowSurface.blit(b.surface, b.rect)
+            health_bar_width = b.size
+            health_bar_height = 5
+            health_bar_x = b.rect.x
+            health_bar_y = b.rect.y - 10
+            pygame.draw.rect(windowSurface, (255, 0, 0), (health_bar_x, health_bar_y, health_bar_width, health_bar_height))
+            health_percentage = b.health / b.max_health
+            pygame.draw.rect(windowSurface, (0, 255, 0), (health_bar_x, health_bar_y, health_bar_width * health_percentage, health_bar_height))
 
         # draw the bullets
         for bu in bullets:
@@ -586,9 +620,11 @@ while True:
             for b in baddies[:]:
                 if bulletHasHitBaddie(bu, b):
                     score = score + 100
+                    b.health -= bu.damage
                     if bu in bullets:
                         bullets.remove(bu)
-                    baddies.remove(b)
+                    if b.health <= 0:
+                        baddies.remove(b)
 
         if proxy.isExploding == True:
             for b in baddies[:]:
@@ -604,8 +640,11 @@ while True:
         # powerup
         for p in powerups[:]:
             if playerHasHitPowerup(player, p):
-                player.type = p.type
-                # print "Setting the players bullets to " + p.type
+                if p.type == "double_damage":
+                    double_damage_active = True
+                    double_damage_timer = pygame.time.get_ticks()
+                else:
+                    player.type = p.type
                 powerups.remove(p)
             elif proxyHasHitPowerup(proxy, p):
                 bombs += 1
