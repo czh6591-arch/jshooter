@@ -22,9 +22,15 @@ class Baddie(pygame.sprite.Sprite):
         self.size = size
         self.speed = speed
         self.surface = surface
+        self.max_hp = int(size * 1.5)
+        self.hp = self.max_hp
 
     def update(self):
         newpos = self.rect.move(self.movepos)
         if self.area.contains(newpos):
             self.rect = newpos
         pygame.event.pump()
+
+    def take_damage(self, damage):
+        self.hp -= damage
+        return self.hp <= 0
