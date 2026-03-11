@@ -22,6 +22,8 @@ class Baddie(pygame.sprite.Sprite):
         self.size = size
         self.speed = speed
         self.surface = surface
+        self.max_hp = size * 3
+        self.current_hp = self.max_hp
 
     def update(self):
         newpos = self.rect.move(self.movepos)
