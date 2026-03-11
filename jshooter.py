@@ -10,6 +10,7 @@ try:
     import baddie
     import bullet
     import powerup
+    import doublepowerup
     import proxy
     import loader as loader
     import proxyexplosion
@@ -37,6 +38,8 @@ BULLETSPEED = 10
 bulletSize = 10
 POWERUPRATE = 100
 POWERUPTYPES = ["normal", "random", "wave", "ricochet"]
+DOUBLE_POWERUP_RATE = 80
+DOUBLE_POWERUP_SIZE = 25
 
 
 def terminate():
@@ -267,6 +270,7 @@ while True:
     baddies = []
     bullets = []
     powerups = []
+    double_powerups = []
     proxyExplosions = []
     proxyExplosionCounter = 0
     score = 0
@@ -276,11 +280,17 @@ while True:
     baddieAddCounter = 0
     bulletAddCounter = 0
     powerupAddCounter = 0
+    double_powerupAddCounter = 0
     pygame.mixer.music.set_volume(float("0.5"))
     pygame.mixer.music.play(-1, 0.0)
 
     while True:  # the game loop runs while the game part is playing
-        # score += 1 # increase score
+        # Control FPS and get time passed
+        time_passed = mainClock.tick(FPS)  # milliseconds since last frame
+        time_passed_seconds = time_passed / 1000.0
+
+        # Update double power timer
+        player.update_double_power(time_passed)
 
         for event in pygame.event.get():
             if event.type == QUIT:
@@ -324,13 +334,11 @@ while True:
                     if vol > float("0.0"):
                         newVol = float(vol) - float("0.1")
                         pygame.mixer.music.set_volume(newVol)
-                        # print "Volume Lowering" + str(newVol)
                 if event.key == K_RIGHTBRACKET:
                     vol = pygame.mixer.music.get_volume()
                     if vol < float("1.0"):
                         newVol = float(vol) + float("0.1")
                         pygame.mixer.music.set_volume(newVol)
-                        # print "Volume Upening" + str(newVol)
 
                 # cheats
                 if event.key == ord("z"):
@@ -353,7 +361,6 @@ while True:
                     proxy.moveUp = False
                 if event.key == K_DOWN or event.key == ord("s"):
                     proxy.moveDown = False
-                # if event.key == K_SPACE:
                 if event.key == ord("m"):
                     muteUnMuteMusic()
 
@@ -419,6 +426,22 @@ while True:
             )
             powerups.append(newPowerup)
 
+        # add new double powerup
+        double_powerupAddCounter += 1
+        if double_powerupAddCounter == DOUBLE_POWERUP_RATE:
+            double_powerupAddCounter = 0
+            newDoublePowerup = doublepowerup.DoublePowerup(
+                pygame.Rect(
+                    random.randint(0, WINDOWWIDTH - DOUBLE_POWERUP_SIZE),
+                    0 - DOUBLE_POWERUP_SIZE,
+                    DOUBLE_POWERUP_SIZE,
+                    DOUBLE_POWERUP_SIZE,
+                ),
+                DOUBLE_POWERUP_SIZE,
+                random.randint(BADDIEMINSPEED, BADDIEMAXSPEED),
+            )
+            double_powerups.append(newDoublePowerup)
+
         # Move the mouse cursor to match the player.
         pygame.mouse.set_pos(player.rect.centerx, player.rect.centery)
 
@@ -448,6 +471,19 @@ while True:
             if p.rect.top > WINDOWHEIGHT:
                 powerups.remove(p)
 
+        # move double powerups
+        for dp in double_powerups:
+            if not reverseCheat and not slowCheat:
+                dp.rect.move_ip(0, dp.speed)
+            elif reverseCheat:
+                dp.rect.move_ip(0, -5)
+            elif slowCheat:
+                dp.rect.move_ip(0, 1)
+
+        for dp in double_powerups[:]:
+            if dp.rect.top > WINDOWHEIGHT:
+                double_powerups.remove(dp)
+
         if proxy.isExploding:
             if proxyExplosionCounter == 0:
                 proxyExplosionCounter += 1
@@ -461,21 +497,29 @@ while True:
             bulletAddCounter += 1
             if bulletAddCounter == SHOTTHROTTLE:
                 bulletAddCounter = 0
+                # Determine bullet size and damage based on double power effect
+                current_bullet_size = bulletSize
+                current_bullet_damage = 10
+                if player.double_power:
+                    current_bullet_size = bulletSize * 2
+                    current_bullet_damage = 20
+                
                 newBullet = bullet.Bullet(
                     bulletImage,
                     (
                         pygame.Rect(
                             player.rect.centerx,
                             player.rect.centery,
-                            bulletSize,
-                            bulletSize,
+                            current_bullet_size,
+                            current_bullet_size,
                         )
                     ),
                     BULLETSPEED,
-                    pygame.transform.scale(bulletImage, (bulletSize, bulletSize)),
+                    pygame.transform.scale(bulletImage, (current_bullet_size, current_bullet_size)),
                     player.rect.centerx,
                     player.rect.centery,
                     "player",
+                    current_bullet_damage
                 )
                 bullets.append(newBullet)
                 if player.type == "ricochet":
@@ -538,11 +582,49 @@ while True:
         if proxy.moveRight and proxy.rect.right < WINDOWWIDTH:
             proxy.rect.right += proxy.speed
 
-        # Draw the game world on the window.
-        #        windowSurface.fill(BACKGROUNDCOLOR)
+        # Collision detection - check for powerup collection BEFORE drawing
+        # powerup
+        for p in powerups[:]:
+            if playerHasHitPowerup(player, p):
+                player.type = p.type
+                powerups.remove(p)
+            elif proxyHasHitPowerup(proxy, p):
+                bombs += 1
+                powerups.remove(p)
+                
+        # double powerup collision detection
+        for dp in double_powerups[:]:
+            if playerHasHitPowerup(player, dp):
+                player.activate_double_power()
+                double_powerups.remove(dp)
+            elif proxyHasHitPowerup(proxy, dp):
+                player.activate_double_power()
+                double_powerups.remove(dp)
+
+        # check if the bullets have hit the baddies
+        for bu in bullets[:]:
+            for b in baddies[:]:
+                if bulletHasHitBaddie(bu, b):
+                    if bu in bullets:
+                        bullets.remove(bu)
+                    if b.take_damage(bu.damage):
+                        score = score + 100
+                        baddies.remove(b)
+
+        if proxy.isExploding == True:
+            for pe in proxyExplosions:
+                for b in baddies[:]:
+                    if proxyExplosionHitBaddie(pe, b):
+                        baddies.remove(b)
+
+        # Check if any of the baddies have hit the player.
+        if playerHasHitBaddie(player.rect, baddies):
+            if score > topScore:
+                topScore = score  # set new top score
+            break
+
+        # Draw everything
         windowSurface.blit(background, (0, 0))
-        time_passed = mainClock.tick(60)
-        time_passed_seconds = time_passed / 1000.0
 
         for parallax in backgrounds:
             parallax.process(time_passed_seconds)
@@ -559,17 +641,23 @@ while True:
         for pe in proxyExplosions:
             if pe.frame < pe.frame_limit:
                 pe.frame += pe.frame_step
-                # print "Frame " + str(pe.frame)
                 pe.image = pygame.transform.scale(pe.image, (pe.frame, pe.frame))
                 windowSurface.blit(pe.image, pe.rect)
-                # pe.rect.inflate(10,10)
             else:
                 proxy.isExploding = False
                 proxyExplosionCounter = 0
                 proxyExplosions.remove(pe)
-        # Draw each baddie
+                
+        # Draw each baddie and health bar
         for b in baddies:
             windowSurface.blit(b.surface, b.rect)
+            hp_bar_width = b.size
+            hp_bar_height = 5
+            hp_bar_x = b.rect.x
+            hp_bar_y = b.rect.y - 10
+            hp_percent = b.hp / b.max_hp
+            pygame.draw.rect(windowSurface, (255, 0, 0), (hp_bar_x, hp_bar_y, hp_bar_width, hp_bar_height))
+            pygame.draw.rect(windowSurface, (0, 255, 0), (hp_bar_x, hp_bar_y, int(hp_bar_width * hp_percent), hp_bar_height))
 
         # draw the bullets
         for bu in bullets:
@@ -579,39 +667,22 @@ while True:
         for p in powerups:
             windowSurface.blit(p.surface, p.rect)
 
+        # double powerups
+        for dp in double_powerups:
+            windowSurface.blit(dp.surface, dp.rect)
+
+        # Draw double power timer bar if active
+        if player.double_power:
+            timer_width = 100
+            timer_height = 10
+            timer_x = player.rect.centerx - timer_width // 2
+            timer_y = player.rect.y - 20
+            pygame.draw.rect(windowSurface, (255, 0, 0), (timer_x, timer_y, timer_width, timer_height))
+            time_percent = player.double_power_timer / player.double_power_duration
+            pygame.draw.rect(windowSurface, (0, 255, 255), (timer_x, timer_y, int(timer_width * time_percent), timer_height))
+            drawText("DOUBLE!", pygame.font.Font("data/freesansbold.ttf", 16), windowSurface, timer_x, timer_y - 20)
+
         pygame.display.update()
-
-        # check if the bullets have hit the baddies
-        for bu in bullets[:]:
-            for b in baddies[:]:
-                if bulletHasHitBaddie(bu, b):
-                    score = score + 100
-                    if bu in bullets:
-                        bullets.remove(bu)
-                    baddies.remove(b)
-
-        if proxy.isExploding == True:
-            for b in baddies[:]:
-                if proxyExplosionHitBaddie(pe, b):
-                    baddies.remove(b)
-
-        # Check if any of the baddies have hit the player.
-        if playerHasHitBaddie(player.rect, baddies):
-            if score > topScore:
-                topScore = score  # set new top score
-            break
-
-        # powerup
-        for p in powerups[:]:
-            if playerHasHitPowerup(player, p):
-                player.type = p.type
-                # print "Setting the players bullets to " + p.type
-                powerups.remove(p)
-            elif proxyHasHitPowerup(proxy, p):
-                bombs += 1
-                powerups.remove(p)
-
-        mainClock.tick(FPS)
 
     # Stop the game and show the "Game Over" screen.
     pygame.mixer.music.stop()
