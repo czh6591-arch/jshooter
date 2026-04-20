@@ -101,12 +101,15 @@ def drawText(text, font, surface, x, y):
 
 
 def drawHealthBar(surface, x, y, width, height, health, maxHealth):
-    borderColor = (255, 255, 255)
-    barColor = (255, 0, 0)
-    backgroundColor = (0, 0, 0)
+    borderColor = (200, 200, 200)
+    barColor = (255, 50, 50)
+    backgroundColor = (50, 50, 50)
     pygame.draw.rect(surface, backgroundColor, (x, y, width, height))
     healthRatio = health / maxHealth
-    pygame.draw.rect(surface, barColor, (x, y, width * healthRatio, height))
+    if healthRatio > 0:
+        innerWidth = width - 2
+        innerHeight = height - 2
+        pygame.draw.rect(surface, barColor, (x + 1, y + 1, innerWidth * healthRatio, innerHeight))
     pygame.draw.rect(surface, borderColor, (x, y, width, height), 1)
 
 
@@ -602,10 +605,10 @@ while True:
         # Draw each baddie
         for b in baddies:
             windowSurface.blit(b.surface, b.rect)
-            healthBarWidth = b.size
-            healthBarHeight = 5
-            healthBarX = b.rect.x
-            healthBarY = b.rect.y - healthBarHeight - 2
+            healthBarWidth = 40
+            healthBarHeight = 6
+            healthBarX = b.rect.centerx - healthBarWidth / 2
+            healthBarY = b.rect.y - healthBarHeight - 3
             drawHealthBar(windowSurface, healthBarX, healthBarY, healthBarWidth, healthBarHeight, b.health, b.maxHealth)
 
         # draw the bullets
