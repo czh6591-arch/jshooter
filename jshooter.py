@@ -36,7 +36,7 @@ SHOTTHROTTLE = 5
 BULLETSPEED = 10
 bulletSize = 10
 POWERUPRATE = 100
-POWERUPTYPES = ["normal", "random", "wave", "ricochet"]
+POWERUPTYPES = ["power"]
 
 
 def terminate():
@@ -98,6 +98,26 @@ def drawText(text, font, surface, x, y):
     textrect = textobj.get_rect()
     textrect.topleft = (x, y)
     surface.blit(textobj, textrect)
+
+
+def drawHealthBar(surface, x, y, width, height, health, maxHealth):
+    borderColor = (255, 255, 255)
+    barColor = (255, 0, 0)
+    backgroundColor = (0, 0, 0)
+    pygame.draw.rect(surface, backgroundColor, (x, y, width, height))
+    healthRatio = health / maxHealth
+    pygame.draw.rect(surface, barColor, (x, y, width * healthRatio, height))
+    pygame.draw.rect(surface, borderColor, (x, y, width, height), 1)
+
+
+def drawCDBar(surface, x, y, width, height, remainingTime, maxTime):
+    borderColor = (255, 255, 255)
+    barColor = (0, 255, 0)
+    backgroundColor = (0, 0, 0)
+    pygame.draw.rect(surface, backgroundColor, (x, y, width, height))
+    timeRatio = remainingTime / maxTime
+    pygame.draw.rect(surface, barColor, (x, y, width * timeRatio, height))
+    pygame.draw.rect(surface, borderColor, (x, y, width, height), 1)
 
 
 def teleport(player, proxy):
@@ -271,6 +291,8 @@ while True:
     proxyExplosionCounter = 0
     score = 0
     player.rect.topleft = (WINDOWWIDTH / 2, WINDOWHEIGHT - 50)
+    player.isBigBulletMode = False
+    player.bigBulletRemainingTime = 0.0
     proxy.rect.topleft = (WINDOWWIDTH / 2, WINDOWHEIGHT - 75)
     reverseCheat = slowCheat = False
     baddieAddCounter = 0
@@ -461,21 +483,23 @@ while True:
             bulletAddCounter += 1
             if bulletAddCounter == SHOTTHROTTLE:
                 bulletAddCounter = 0
+                currentBulletSize = bulletSize * 2 if player.isBigBulletMode else bulletSize
                 newBullet = bullet.Bullet(
                     bulletImage,
                     (
                         pygame.Rect(
                             player.rect.centerx,
                             player.rect.centery,
-                            bulletSize,
-                            bulletSize,
+                            currentBulletSize,
+                            currentBulletSize,
                         )
                     ),
                     BULLETSPEED,
-                    pygame.transform.scale(bulletImage, (bulletSize, bulletSize)),
+                    pygame.transform.scale(bulletImage, (currentBulletSize, currentBulletSize)),
                     player.rect.centerx,
                     player.rect.centery,
                     "player",
+                    player.isBigBulletMode,
                 )
                 bullets.append(newBullet)
                 if player.type == "ricochet":
@@ -544,6 +568,8 @@ while True:
         time_passed = mainClock.tick(60)
         time_passed_seconds = time_passed / 1000.0
 
+        player.update_big_bullet_timer(time_passed_seconds)
+
         for parallax in backgrounds:
             parallax.process(time_passed_seconds)
             parallax.render(windowSurface)
@@ -556,6 +582,12 @@ while True:
         # Draw the player's rectangle
         windowSurface.blit(proxy.image, proxy.rect)
         windowSurface.blit(player.image, player.rect)
+        if player.isBigBulletMode:
+            cdBarWidth = 50
+            cdBarHeight = 5
+            cdBarX = player.rect.centerx - cdBarWidth / 2
+            cdBarY = player.rect.y - cdBarHeight - 2
+            drawCDBar(windowSurface, cdBarX, cdBarY, cdBarWidth, cdBarHeight, player.bigBulletRemainingTime, player.BIG_BULLET_DURATION)
         for pe in proxyExplosions:
             if pe.frame < pe.frame_limit:
                 pe.frame += pe.frame_step
@@ -570,6 +602,11 @@ while True:
         # Draw each baddie
         for b in baddies:
             windowSurface.blit(b.surface, b.rect)
+            healthBarWidth = b.size
+            healthBarHeight = 5
+            healthBarX = b.rect.x
+            healthBarY = b.rect.y - healthBarHeight - 2
+            drawHealthBar(windowSurface, healthBarX, healthBarY, healthBarWidth, healthBarHeight, b.health, b.maxHealth)
 
         # draw the bullets
         for bu in bullets:
@@ -585,10 +622,11 @@ while True:
         for bu in bullets[:]:
             for b in baddies[:]:
                 if bulletHasHitBaddie(bu, b):
-                    score = score + 100
+                    if b.take_damage(bu.damage):
+                        score = score + 100
+                        baddies.remove(b)
                     if bu in bullets:
                         bullets.remove(bu)
-                    baddies.remove(b)
 
         if proxy.isExploding == True:
             for b in baddies[:]:
@@ -604,8 +642,7 @@ while True:
         # powerup
         for p in powerups[:]:
             if playerHasHitPowerup(player, p):
-                player.type = p.type
-                # print "Setting the players bullets to " + p.type
+                player.activate_big_bullet()
                 powerups.remove(p)
             elif proxyHasHitPowerup(proxy, p):
                 bombs += 1

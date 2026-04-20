@@ -22,6 +22,20 @@ class Baddie(pygame.sprite.Sprite):
         self.size = size
         self.speed = speed
         self.surface = surface
+        self.health = self._calculate_health(size)
+        self.maxHealth = self.health
+
+    def _calculate_health(self, size):
+        minSize = 15
+        maxSize = 50
+        minHealth = 2
+        maxHealth = 10
+        health = int(minHealth + (maxHealth - minHealth) * (size - minSize) / (maxSize - minSize))
+        return health
+
+    def take_damage(self, damage):
+        self.health -= damage
+        return self.health <= 0
 
     def update(self):
         newpos = self.rect.move(self.movepos)

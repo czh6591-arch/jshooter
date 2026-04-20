@@ -11,7 +11,7 @@ except ImportError as err:
 class Bullet(pygame.sprite.Sprite):
     """Bullet class, will have the image, along with coords and abilities"""
 
-    def __init__(self, image, rect, speed, surface, startx, starty, owner):
+    def __init__(self, image, rect, speed, surface, startx, starty, owner, isBigBullet=False):
         self.image = image
         self.rect = rect
         self.speed = speed
@@ -22,6 +22,8 @@ class Bullet(pygame.sprite.Sprite):
         self.area = screen.get_rect()
         self.speed = 10
         self.owner = owner
+        self.isBigBullet = isBigBullet
+        self.damage = 2 if isBigBullet else 1
 
     def update(self):
         newpos = self.rect.move(self.movepos)

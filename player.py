@@ -12,6 +12,8 @@ except ImportError as err:
 class Player(pygame.sprite.Sprite):
     """Player class, will have the image, along with coords and abilities"""
 
+    BIG_BULLET_DURATION = 10.0
+
     def __init__(self):
         self.image, self.rect = loader.load_png("player.png")
         screen = pygame.display.get_surface()
@@ -19,6 +21,19 @@ class Player(pygame.sprite.Sprite):
         self.area = screen.get_rect()
         self.speed = 10
         self.type = "normal"  # bullet type
+        self.isBigBulletMode = False
+        self.bigBulletRemainingTime = 0.0
+
+    def activate_big_bullet(self):
+        self.isBigBulletMode = True
+        self.bigBulletRemainingTime = self.BIG_BULLET_DURATION
+
+    def update_big_bullet_timer(self, delta_time):
+        if self.isBigBulletMode and self.bigBulletRemainingTime > 0:
+            self.bigBulletRemainingTime -= delta_time
+            if self.bigBulletRemainingTime <= 0:
+                self.isBigBulletMode = False
+                self.bigBulletRemainingTime = 0.0
 
     def update(self):
         newpos = self.rect.move(self.movepos)
